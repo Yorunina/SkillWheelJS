@@ -1,0 +1,1 @@
+net.yorunina.skillwheeljs.kubejs.Plugin
