@@ -20,7 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class SkillWheelOverlay implements IGuiOverlay {
-    public static SkillWheelOverlay instance = new SkillWheelOverlay();
+    public static SkillWheelOverlay INSTANCE = new SkillWheelOverlay();
 
     public final static ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath(SkillWheelJS.MODID, "textures/gui/icons.png");
 
@@ -150,7 +150,7 @@ public class SkillWheelOverlay implements IGuiOverlay {
                 /*
                 Border
                  */
-                guiHelper.blit(TEXTURE, (int) locations[i].x - borderWidth, (int) locations[i].y - borderWidth, wheelSelection == i ? 32 : 0, 106, 32, 32);
+                guiHelper.blit(TEXTURE, (int) locations[i].x - borderWidth, (int) locations[i].y - borderWidth, wheelSelection == i ? 32 : 0, 0, 32, 32);
                 /*
                 Cooldown
                  */
@@ -158,7 +158,7 @@ public class SkillWheelOverlay implements IGuiOverlay {
                 if (f > 0) {
                     RenderSystem.enableBlend();
                     int pixels = (int) (16 * f + 1f);
-                    guiHelper.blit(TEXTURE, (int) locations[i].x - cdWidth, (int) locations[i].y + cdWidth - pixels, 47, 87, 16, pixels);
+                    guiHelper.blit(TEXTURE, (int) locations[i].x - cdWidth, (int) locations[i].y + cdWidth - pixels, 0, 32, 16, pixels);
                 }
                 poseStack.popPose();
             }

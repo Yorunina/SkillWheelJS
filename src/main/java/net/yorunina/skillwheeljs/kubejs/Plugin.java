@@ -21,6 +21,6 @@ public class Plugin extends KubeJSPlugin {
 
     @Override
     public void registerBindings(BindingsEvent event) {
-        event.add("SkillWheelOverlay", SkillWheelOverlay.class);
+        event.add("SkillWheelOverlay", SkillWheelOverlay.INSTANCE);
     }
 }

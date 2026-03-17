@@ -10,6 +10,6 @@ import net.minecraftforge.fml.common.Mod;
 public class OverlayRegistry {
     @SubscribeEvent
     public static void onRegisterOverlays(RegisterGuiOverlaysEvent event) {
-        event.registerAbove(VanillaGuiOverlay.PLAYER_LIST.id(), "skill_wheel", SkillWheelOverlay.instance);
+        event.registerAbove(VanillaGuiOverlay.PLAYER_LIST.id(), "skill_wheel", SkillWheelOverlay.INSTANCE);
     }
 }

@@ -41,12 +41,12 @@ public class KeyBindClientListeners {
 
         if (SKILL_WHEEL_STATE.wasPressed()) {
             if (minecraft.screen == null) {
-                SkillWheelOverlay.instance.open();
+                SkillWheelOverlay.INSTANCE.open();
             }
         }
         if (SKILL_WHEEL_STATE.wasReleased()) {
-            if (minecraft.screen == null && SkillWheelOverlay.instance.active) {
-                SkillWheelOverlay.instance.close();
+            if (minecraft.screen == null && SkillWheelOverlay.INSTANCE.active) {
+                SkillWheelOverlay.INSTANCE.close();
             }
         }
 

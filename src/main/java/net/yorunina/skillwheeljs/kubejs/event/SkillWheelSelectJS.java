@@ -5,13 +5,13 @@ import net.minecraft.world.item.ItemStack;
 
 public class SkillWheelSelectJS extends ClientEventJS {
 
-    private final ItemStack organItem;
+    private final ItemStack activeItem;
     public SkillWheelSelectJS(ItemStack itemStack) {
         super();
-        this.organItem = itemStack;
+        this.activeItem = itemStack;
     }
 
-    public ItemStack getOrganItem() {
-        return this.organItem;
+    public ItemStack getActiveItem() {
+        return this.activeItem;
     }
 }
