@@ -1,296 +1,128 @@
 package net.yorunina.skillwheeljs.client.ui;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.*;
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.phys.Vec2;
 import net.minecraftforge.client.gui.overlay.ForgeGui;
 import net.minecraftforge.client.gui.overlay.IGuiOverlay;
 import net.yorunina.skillwheeljs.SkillWheelJS;
 import net.yorunina.skillwheeljs.kubejs.EventPost;
-import net.yorunina.skillwheeljs.util.MathUtil;
-import org.joml.Vector4f;
 
 import java.util.ArrayList;
 import java.util.List;
 
 public class SkillWheelOverlay implements IGuiOverlay {
     public static SkillWheelOverlay INSTANCE = new SkillWheelOverlay();
+    public static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath(SkillWheelJS.MODID, "textures/gui/icons.png");
 
-    public final static ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath(SkillWheelJS.MODID, "textures/gui/icons.png");
-
-    private final Vector4f lineColor = new Vector4f(1f, .85f, .7f, 1f);
-    private final Vector4f radialButtonColor = new Vector4f(.04f, .03f, .01f, .1f);
-    private final Vector4f highlightColor = new Vector4f(.8f, .7f, .55f, .99f);
-
-    private final double ringInnerEdge = 20;
-    private double ringOuterEdge = 80;
-    private final double ringOuterEdgeMax = 80;
-    private final double ringOuterEdgeMin = 65;
-
+    private final WheelMotion motion = new WheelMotion();
+    private int hovered = -1;
     public boolean active;
-    private int wheelSelection;
-
     public List<ItemStack> skillItems = new ArrayList<>();
 
     public void open() {
+        if (skillItems.isEmpty()) return;
+        motion.open(System.nanoTime());
         active = true;
-        this.wheelSelection = -1;
         Minecraft.getInstance().mouseHandler.releaseMouse();
     }
 
     public void close() {
+        motion.close(System.nanoTime());
         active = false;
+        hovered = -1;
         Minecraft.getInstance().mouseHandler.grabMouse();
     }
 
     public List<ItemStack> getSkillItems() {
-        return this.skillItems;
+        return skillItems;
     }
 
     public void setSkillItems(List<ItemStack> itemList) {
-        this.skillItems = itemList;
+        skillItems = itemList;
     }
 
-    public void render(ForgeGui gui, GuiGraphics guiHelper, float partialTick, int screenWidth, int screenHeight) {
-        if (!active)
-            return;
+    private float scale(int count) {
+        var window = Minecraft.getInstance().getWindow();
+        int side = Math.min(window.getGuiScaledWidth(), window.getGuiScaledHeight());
+        return Math.min(1f, side / (2f * (WheelLayout.radius(count) + 20)));
+    }
 
-        var minecraft = Minecraft.getInstance();
-        Player player = minecraft.player;
+    private double cursor(Minecraft mc, int count) {
+        var window = mc.getWindow();
+        double dx = mc.mouseHandler.xpos() * window.getGuiScaledWidth() / window.getScreenWidth() - window.getGuiScaledWidth() / 2;
+        double dy = mc.mouseHandler.ypos() * window.getGuiScaledHeight() / window.getScreenHeight() - window.getGuiScaledHeight() / 2;
+        float scale = scale(count);
+        return WheelLayout.cursor(count, dx / scale, dy / scale);
+    }
 
-        if (player == null || minecraft.screen != null) {
-            close();
+    public void confirm() {
+        var mc = Minecraft.getInstance();
+        int count = skillItems.size();
+        int index = WheelLayout.index(count, cursor(mc, count));
+        close();
+        if (index >= 0 && mc.player != null && mc.screen == null) {
+            EventPost.postSkillWheelItemSelected(skillItems.get(index));
+        }
+    }
+
+    @Override
+    public void render(ForgeGui gui, GuiGraphics graphics, float partialTick, int screenWidth, int screenHeight) {
+        if (!motion.visible()) return;
+        var mc = Minecraft.getInstance();
+        int count = skillItems.size();
+        if (mc.player == null || mc.screen != null || count == 0 || (active && mc.mouseHandler.isMouseGrabbed())) {
+            if (active) close();
+            motion.reset();
             return;
         }
-        if (minecraft.mouseHandler.isLeftPressed()) {
-            EventPost.postSkillWheelItemSelected(this.skillItems.get(this.wheelSelection));
-            close();
-            return;
-        }
-        if (minecraft.mouseHandler.isMouseGrabbed()) {
-            close();
-            return;
-        }
-
-        int totalSkillAvailable = this.skillItems.size();
-        if (totalSkillAvailable <= 0) {
-            close();
-            return;
-        }
-
-        PoseStack poseStack = guiHelper.pose();
-        poseStack.pushPose();
-
-        int centerX = screenWidth / 2;
-        int centerY = screenHeight / 2;
-
-        Vec2 screenCenter = new Vec2(minecraft.getWindow().getScreenWidth() * .5f, minecraft.getWindow().getScreenHeight() * .5f);
-        Vec2 mousePos = new Vec2((float) minecraft.mouseHandler.xpos(), (float) minecraft.mouseHandler.ypos());
-        double radiansPerSpell = Math.toRadians(360 / (float) totalSkillAvailable);
-
-        float mouseRotation = (MathUtil.getAngle(mousePos, screenCenter) + 1.570f + (float) radiansPerSpell * .5f) % 6.283f;
-
-        this.wheelSelection = (int) Mth.clamp(mouseRotation / radiansPerSpell, 0, totalSkillAvailable - 1);
-
-        guiHelper.fill(0, 0, screenWidth, screenHeight, 0);
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        final Tesselator tesselator = Tesselator.getInstance();
-        final BufferBuilder buffer = tesselator.getBuilder();
-        buffer.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-
-        drawRadialBackgrounds(buffer, centerX, centerY);
-        drawDividingLines(buffer, centerX, centerY);
-
-        tesselator.end();
-        RenderSystem.disableBlend();
-
-        int lineNum = 1;
-        var font = gui.getFont();
-        int textHeight = Math.max(2, lineNum) * font.lineHeight + 5;
-        int textCenterMargin = 5;
-        int textTitleMargin = 5;
-
-
-        drawTextBackground(guiHelper, centerX, centerY, ringOuterEdge + textHeight - textTitleMargin - font.lineHeight, textCenterMargin, Math.max(2, lineNum) * font.lineHeight);
-//        guiHelper.drawString(font, title, (int) (centerX - font.width(title) / 2), (int) (centerY - (ringOuterEdge + textHeight)), 0xFFFFFF, true);
-//        guiHelper.drawString(font, level, (int) (centerX - font.width(level) - textCenterMargin), (int) (centerY - (ringOuterEdge + textHeight) + font.lineHeight + textTitleMargin), 0xFFFFFF, true);
-//        guiHelper.drawString(font, mana, (int) (centerX - font.width(mana) - textCenterMargin), (int) (centerY - (ringOuterEdge + textHeight) + font.lineHeight * 2 + textTitleMargin), 0xFFFFFF, true);
-//
-//        for (int i = 0; i < lineNum; i++) {
-//            var line = info.get(i);
-//            guiHelper.drawString(font, line, (int) (centerX + textCenterMargin), (int) (centerY - (ringOuterEdgeMax + textHeight) + font.lineHeight * (i + 1) + textTitleMargin), 0x3be33b, true);
-//        }
-
-        float scale = Mth.lerp(totalSkillAvailable / 15f, 2, 1.25f) * .65f;
-        double radius = 3 / scale * (ringInnerEdge + ringInnerEdge) * .5 * (.85f + .25f * (totalSkillAvailable / 15f));
-        Vec2[] locations = new Vec2[totalSkillAvailable];
-        for (int i = 0; i < locations.length; i++) {
-            locations[i] = new Vec2((float) (Math.sin(radiansPerSpell * i) * radius), (float) (-Math.cos(radiansPerSpell * i) * radius));
-        }
-        for (int i = 0; i < locations.length; i++) {
-            var skillItem = this.skillItems.get(i);
-            if (skillItem != null) {
-                poseStack.pushPose();
-                poseStack.translate(centerX, centerY, 0);
-                poseStack.scale(scale, scale, scale);
-
-                //Icon
-                int iconWidth = 16 / 2;
-                int borderWidth = 32 / 2;
-                int cdWidth = 16 / 2;
-                //blit(poseStack, centerX + (int) locations[i].x + 3, centerY + (int) locations[i].y + 3, 0, 0, 16, 16, 16, 16);
-                guiHelper.renderItem(skillItem, (int) locations[i].x - iconWidth, (int) locations[i].y - iconWidth);
-                /*
-                Border
-                 */
-                guiHelper.blit(TEXTURE, (int) locations[i].x - borderWidth, (int) locations[i].y - borderWidth, wheelSelection == i ? 32 : 0, 0, 32, 32);
-                /*
-                Cooldown
-                 */
-                float f = player.getCooldowns().getCooldownPercent(skillItem.getItem(), 0.0f);
-                if (f > 0) {
-                    RenderSystem.enableBlend();
-                    int pixels = (int) (16 * f + 1f);
-                    guiHelper.blit(TEXTURE, (int) locations[i].x - cdWidth, (int) locations[i].y + cdWidth - pixels, 0, 32, 16, pixels);
-                }
-                poseStack.popPose();
+        double cursor = active ? cursor(mc, count) : -1;
+        int selected = WheelLayout.index(count, cursor);
+        if (!motion.update(System.nanoTime(), count, cursor)) return;
+        if (selected != hovered) {
+            hovered = selected;
+            if (selected >= 0) {
+                mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
             }
         }
-
-
-        poseStack.popPose();
-    }
-
-    private void drawTextBackground(GuiGraphics guiHelper, double centerX, double centerY, double textYOffset, int textCenterMargin, int textHeight) {
-        guiHelper.fill(0, 0, (int) (centerX * 2), (int) (centerY * 2), 0);
+        float scale = scale(count);
+        double pixels = mc.getWindow().getGuiScale() * scale;
+        PoseStack pose = graphics.pose();
+        pose.pushPose();
+        pose.translate(screenWidth / 2, screenHeight / 2, 0);
+        pose.scale(scale, scale, 1);
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
-        final Tesselator tesselator = Tesselator.getInstance();
-        final BufferBuilder buffer = tesselator.getBuilder();
-        buffer.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-
-        centerY = centerY - textYOffset - 2;
-        int heightMax = textHeight / 2 + 4;
-        int heightMin = 0;
-        int widthMax = 70;
-        int widthMin = 0;
-
-        widthMin = -1;
-        widthMax = 1;
-        buffer.vertex(centerX + widthMin, centerY + heightMin, 0).color(radialButtonColor.x(), radialButtonColor.y(), radialButtonColor.z(), 0).endVertex();
-        buffer.vertex(centerX + widthMin, centerY + heightMax, 0).color(radialButtonColor.x(), radialButtonColor.y(), radialButtonColor.z(), radialButtonColor.w()).endVertex();
-        buffer.vertex(centerX + widthMax, centerY + heightMax, 0).color(radialButtonColor.x(), radialButtonColor.y(), radialButtonColor.z(), radialButtonColor.w()).endVertex();
-        buffer.vertex(centerX + widthMax, centerY + heightMin, 0).color(radialButtonColor.x(), radialButtonColor.y(), radialButtonColor.z(), 0).endVertex();
-
-        buffer.vertex(centerX + widthMin, centerY + heightMin + heightMax, 0).color(radialButtonColor.x(), radialButtonColor.y(), radialButtonColor.z(), radialButtonColor.w()).endVertex();
-        buffer.vertex(centerX + widthMin, centerY + heightMax + heightMax, 0).color(radialButtonColor.x(), radialButtonColor.y(), radialButtonColor.z(), 0).endVertex();
-        buffer.vertex(centerX + widthMax, centerY + heightMax + heightMax, 0).color(radialButtonColor.x(), radialButtonColor.y(), radialButtonColor.z(), 0).endVertex();
-        buffer.vertex(centerX + widthMax, centerY + heightMin + heightMax, 0).color(radialButtonColor.x(), radialButtonColor.y(), radialButtonColor.z(), radialButtonColor.w()).endVertex();
-        buffer.vertex(centerX + widthMin, centerY + heightMin + heightMax, 0).color(radialButtonColor.x(), radialButtonColor.y(), radialButtonColor.z(), radialButtonColor.w()).endVertex();
-        buffer.vertex(centerX + widthMin, centerY + heightMax + heightMax, 0).color(radialButtonColor.x(), radialButtonColor.y(), radialButtonColor.z(), 0).endVertex();
-        buffer.vertex(centerX + widthMax, centerY + heightMax + heightMax, 0).color(radialButtonColor.x(), radialButtonColor.y(), radialButtonColor.z(), 0).endVertex();
-        buffer.vertex(centerX + widthMax, centerY + heightMin + heightMax, 0).color(radialButtonColor.x(), radialButtonColor.y(), radialButtonColor.z(), radialButtonColor.w()).endVertex();
-
-        tesselator.end();
-        RenderSystem.disableBlend();
-    }
-
-    private void drawRadialBackgrounds(BufferBuilder buffer, double centerX, double centerY) {
-        double quarterCircle = Math.PI / 2;
-        int totalSpellsAvailable = this.skillItems.size();
-        int segments;
-        if (totalSpellsAvailable < 6) {
-            segments = totalSpellsAvailable % 2 == 1 ? 15 : 12;
-        } else {
-            segments = totalSpellsAvailable * 2;
-        }
-        double radiansPerObject = 2 * Math.PI / segments;
-        double radiansPerSpell = 2 * Math.PI / totalSpellsAvailable;
-        ringOuterEdge = Math.max(ringOuterEdgeMin, ringOuterEdgeMax);
-        for (int i = 0; i < segments; i++) {
-            final double beginRadians = i * radiansPerObject - (quarterCircle + (radiansPerSpell / 2));
-            final double endRadians = (i + 1) * radiansPerObject - (quarterCircle + (radiansPerSpell / 2));
-
-            final double x1m1 = Math.cos(beginRadians) * ringInnerEdge;
-            final double x2m1 = Math.cos(endRadians) * ringInnerEdge;
-            final double y1m1 = Math.sin(beginRadians) * ringInnerEdge;
-            final double y2m1 = Math.sin(endRadians) * ringInnerEdge;
-
-            final double x1m2 = Math.cos(beginRadians) * ringOuterEdge;
-            final double x2m2 = Math.cos(endRadians) * ringOuterEdge;
-            final double y1m2 = Math.sin(beginRadians) * ringOuterEdge;
-            final double y2m2 = Math.sin(endRadians) * ringOuterEdge;
-
-            boolean isHighlighted = (i * totalSpellsAvailable) / segments == this.wheelSelection;
-
-            Vector4f color = radialButtonColor;
-            if (isHighlighted) color = highlightColor;
-
-            buffer.vertex(centerX + x1m1, centerY + y1m1, 0).color(color.x(), color.y(), color.z(), color.w()).endVertex();
-            buffer.vertex(centerX + x2m1, centerY + y2m1, 0).color(color.x(), color.y(), color.z(), color.w()).endVertex();
-            buffer.vertex(centerX + x2m2, centerY + y2m2, 0).color(color.x(), color.y(), color.z(), 0).endVertex();
-            buffer.vertex(centerX + x1m2, centerY + y1m2, 0).color(color.x(), color.y(), color.z(), 0).endVertex();
-
-            //Category line
-            color = lineColor;
-            double categoryLineWidth = 2;
-            final double categoryLineOuterEdge = ringInnerEdge + categoryLineWidth;
-
-            final double x1m3 = Math.cos(beginRadians) * categoryLineOuterEdge;
-            final double x2m3 = Math.cos(endRadians) * categoryLineOuterEdge;
-            final double y1m3 = Math.sin(beginRadians) * categoryLineOuterEdge;
-            final double y2m3 = Math.sin(endRadians) * categoryLineOuterEdge;
-
-            buffer.vertex(centerX + x1m1, centerY + y1m1, 0).color(color.x(), color.y(), color.z(), color.w()).endVertex();
-            buffer.vertex(centerX + x2m1, centerY + y2m1, 0).color(color.x(), color.y(), color.z(), color.w()).endVertex();
-            buffer.vertex(centerX + x2m3, centerY + y2m3, 0).color(color.x(), color.y(), color.z(), color.w()).endVertex();
-            buffer.vertex(centerX + x1m3, centerY + y1m3, 0).color(color.x(), color.y(), color.z(), color.w()).endVertex();
-
+        try {
+            for (int i = 0; i < count; i++) {
+                var slot = motion.slot(i);
+                ItemStack item = skillItems.get(i);
+                pose.pushPose();
+                try {
+                    pose.translate(Math.round(slot.x * pixels) / pixels, Math.round(slot.y * pixels) / pixels, 0);
+                    pose.scale(slot.scale, slot.scale, 1);
+                    RenderSystem.enableBlend();
+                    graphics.blit(TEXTURE, -16, -16, selected == i ? 32 : 0, 0, 32, 32);
+                    if (item == null || item.isEmpty()) continue;
+                    graphics.renderItem(item, -8, -8);
+                    float cooldown = mc.player.getCooldowns().getCooldownPercent(item.getItem(), partialTick);
+                    if (cooldown > 0) {
+                        int height = Math.min(16, (int) Math.ceil(16 * cooldown));
+                        RenderSystem.enableBlend();
+                        graphics.blit(TEXTURE, -8, 8 - height, 200, 0, 32, 16, height, 256, 256);
+                    }
+                } finally {
+                    pose.popPose();
+                }
+            }
+        } finally {
+            pose.popPose();
+            RenderSystem.disableBlend();
         }
     }
-
-    private void drawDividingLines(BufferBuilder buffer, double centerX, double centerY) {
-        int totalSpellsAvailable = this.skillItems.size();
-
-        if (totalSpellsAvailable <= 1)
-            return;
-
-        double quarterCircle = Math.PI / 2;
-        double radiansPerSpell = 2 * Math.PI / totalSpellsAvailable;
-        ringOuterEdge = Math.max(ringOuterEdgeMin, ringOuterEdgeMax);
-
-        for (int i = 0; i < totalSpellsAvailable; i++) {
-            final double closeWidth = 8 * Mth.DEG_TO_RAD;
-            final double farWidth = closeWidth / 4;
-            final double beginCloseRadians = i * radiansPerSpell - (quarterCircle + (radiansPerSpell / 2)) - (closeWidth / 4);
-            final double endCloseRadians = beginCloseRadians + closeWidth;
-            final double beginFarRadians = i * radiansPerSpell - (quarterCircle + (radiansPerSpell / 2)) - (farWidth / 4);
-            final double endFarRadians = beginCloseRadians + farWidth;
-
-            final double x1m1 = Math.cos(beginCloseRadians) * ringInnerEdge;
-            final double x2m1 = Math.cos(endCloseRadians) * ringInnerEdge;
-            final double y1m1 = Math.sin(beginCloseRadians) * ringInnerEdge;
-            final double y2m1 = Math.sin(endCloseRadians) * ringInnerEdge;
-
-            final double x1m2 = Math.cos(beginFarRadians) * ringOuterEdge * 1.4;
-            final double x2m2 = Math.cos(endFarRadians) * ringOuterEdge * 1.4;
-            final double y1m2 = Math.sin(beginFarRadians) * ringOuterEdge * 1.4;
-            final double y2m2 = Math.sin(endFarRadians) * ringOuterEdge * 1.4;
-
-            Vector4f color = lineColor;
-            buffer.vertex(centerX + x1m1, centerY + y1m1, 0).color(color.x(), color.y(), color.z(), color.w()).endVertex();
-            buffer.vertex(centerX + x2m1, centerY + y2m1, 0).color(color.x(), color.y(), color.z(), color.w()).endVertex();
-            buffer.vertex(centerX + x2m2, centerY + y2m2, 0).color(color.x(), color.y(), color.z(), 0).endVertex();
-            buffer.vertex(centerX + x1m2, centerY + y1m2, 0).color(color.x(), color.y(), color.z(), 0).endVertex();
-        }
-
-    }
-
 }
